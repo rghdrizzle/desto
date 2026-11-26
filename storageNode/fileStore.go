@@ -75,3 +75,7 @@ func GetStoreDir(folder string) string{
 	}
 	return storeDir
 }
+
+func (f *FileStore) Close() error{
+	return nil
+}

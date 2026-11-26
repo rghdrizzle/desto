@@ -9,13 +9,15 @@ import (
 	"log"
 	"net"
 	"rghdrizzle/desto/transport"
-
+	
 	"google.golang.org/grpc"
 )
 
 type Server struct {
 	store ShardStore
 	transport.UnimplementedDestoServer
+	listener net.Listener
+	grpcServer *grpc.Server
 }
 
 type ShardStore interface {
@@ -35,11 +37,11 @@ func (s *Server) Start(ready chan struct{}) {
 	if err != nil {
 		log.Fatal(err)
 	}
-	server := grpc.NewServer()
-	transport.RegisterDestoServer(server, s)
+	s.grpcServer = grpc.NewServer()
+	transport.RegisterDestoServer(s.grpcServer, s)
 	fmt.Println("Registered grpc server")
 	close(ready)
-	if err := server.Serve(ln); err != nil {
+	if err := s.grpcServer.Serve(ln); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -99,4 +101,8 @@ func (s *Server) readLoop(conn net.Conn) error {
 		fmt.Println("CID from IPFS:", cid)
 	}
 
+}
+
+func (s *Server) Stop(){
+	s.grpcServer.GracefulStop()
 }

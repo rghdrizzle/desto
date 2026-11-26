@@ -66,6 +66,13 @@ func (b *boxo) Get(ctx context.Context, id string) ([]byte, error){
 	if err!=nil{
 		return nil,err
 	}
+	rbcid, err := cid.Prefix().Sum(block.RawData())
+	if err != nil {
+		return nil, err
+	}
+	if !rbcid.Equals(c) {
+		return nil, fmt.Errorf("Error, hash mismatch")
+	}
 	return block.RawData(), nil
 }
 
