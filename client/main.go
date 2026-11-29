@@ -3,6 +3,7 @@ package client
 import (
 	"bytes"
 	"context"
+	"net"
 	"time"
 
 	//"crypto/rand"
@@ -12,21 +13,38 @@ import (
 	"log"
 	"os"
 
+	"github.com/libp2p/go-libp2p"
+	"github.com/libp2p/go-libp2p/core/host"
+	"github.com/libp2p/go-libp2p/core/peer"
+	"github.com/libp2p/go-libp2p/core/peerstore"
+	"github.com/libp2p/go-libp2p/core/protocol"
+	"github.com/libp2p/go-libp2p/p2p/net/gostream"
+	"google.golang.org/grpc/credentials/insecure"
+
 	//"net"
 	metadata "rghdrizzle/desto/client/metadata"
 	"rghdrizzle/desto/encryption"
 	transport "rghdrizzle/desto/transport"
 	types "rghdrizzle/desto/types"
+
 	"github.com/google/uuid"
 	"github.com/klauspost/reedsolomon"
 	"google.golang.org/grpc"
 )
 
+type Client struct {
+	ln         net.Listener
+	host       host.Host
+	ServerHost host.Host
+	grpcClient *grpc.ClientConn
+	TempPeerId peer.ID
+}
 type FileMetaDataStore interface {
-	StoreFileMetaData( file types.FileMetadata) (string, error)
-	GetFileMetaData( fileid string) (types.FileMetadata, error)
+	StoreFileMetaData(file types.FileMetadata) (string, error)
+	GetFileMetaData(fileid string) (types.FileMetadata, error)
 }
 
+var ClientObj *Client = &Client{}
 var KEK string = "asdasdasdasdasdasdasw123dfhuilmn" // placeholder, will create generate KEK once at initial setup for the client and store it in the device key system
 
 type ErasureEncoder struct {
@@ -36,13 +54,41 @@ type ErasureEncoder struct {
 
 var store *metadata.LocalStore = &metadata.LocalStore{}
 
+const destoProtocol protocol.ID = "desto/storagenode/1.0"
+
 // TODO: Refactor code to make sure to handle fetch files from the server and manage verification of data after retrieval
-func SendFile(file []byte,filename string) (string, error) {
+func SendFile(file []byte, filename string) (string, error) {
 	fileMetadata := &types.FileMetadata{Shards: []types.ShardMetadata{}}
 	//file := []byte("YEA THIS WORKS!!!asdadasd") //make([]byte, size)
 	enveloped := encryption.NewEnveloped(&encryption.LocalKMS{Key: []byte(KEK)})
 	// grpc
-	conn1, err := grpc.NewClient("localhost:3002", grpc.WithInsecure(), grpc.WithBlock())
+	node, err := libp2p.New()
+	serverInfo := peer.AddrInfo{
+		ID:    ClientObj.TempPeerId,
+		Addrs: ClientObj.ServerHost.Addrs(),
+	}
+	fmt.Println("Client PeerID:", node.ID())
+	fmt.Println("Server PeerID:", ClientObj.ServerHost.ID())
+	node.Peerstore().AddAddr(serverInfo.ID,serverInfo.Addrs[0],peerstore.TempAddrTTL)
+	conn1, err := grpc.NewClient(
+		"passthrough:///desto",
+		grpc.WithContextDialer(func(
+			ctx context.Context,
+			addr string,
+		) (net.Conn, error) {
+
+			log.Println("Custom dialer called:", addr)
+
+			return gostream.Dial(
+				ctx,
+				node,
+				serverInfo.ID,
+				destoProtocol,
+			)
+		}),
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+	)
+	//conn1, err := grpc.NewClient("localhost:3002", grpc.WithInsecure(), grpc.WithBlock())
 	if err != nil {
 		log.Fatalf("did not connect: %v", err)
 	}
@@ -61,7 +107,7 @@ func SendFile(file []byte,filename string) (string, error) {
 	for i, shard := range shards {
 		cid, err := c.SendFile(context.Background(), &transport.File{Data: shard, Size: int64(len(shard)), Index: int64(i)})
 		checkErr(err)
-		fileMetadata.Shards = append(fileMetadata.Shards,types.ShardMetadata{CID: cid.Cid,Index: i})
+		fileMetadata.Shards = append(fileMetadata.Shards, types.ShardMetadata{CID: cid.Cid, Index: i})
 		fmt.Println("cid returned:", cid.Cid)
 	}
 	fileMetadata.CreatedAt = time.Now()
@@ -69,9 +115,9 @@ func SendFile(file []byte,filename string) (string, error) {
 	fileMetadata.Name = filename
 	fileMetadata.Size = int64(sizeOfEncryptedData)
 	// create metadata file
-	path , err := store.StoreFileMetaData(fileMetadata)
+	path, err := store.StoreFileMetaData(fileMetadata)
 	checkErr(err)
-	fmt.Println("Metadata path:",path)
+	fmt.Println("Metadata path:", path)
 
 	// // testing with data from here since I did not implement recieving data from the server yet, so we will use the shards data from this function itself for verification of business logic
 	// placeholderDATAShardsFromServer := shards
@@ -80,30 +126,56 @@ func SendFile(file []byte,filename string) (string, error) {
 	// // TODO: fix the bug related to mismatch in size since we do not know the actual file size when decoding which is important when it comes to joining the shard
 	// decryptedData, err := enveloped.Decrypt(context.Background(), dataFromShard)
 	// fmt.Printf("Decrypted bytes: %v\n", string(decryptedData))
-	return fileMetadata.FileID,nil
+	return fileMetadata.FileID, nil
 }
 
-func ReceiveFile(fileid string) ([]byte,error) {
+func ReceiveFile(fileid string) ([]byte, error) {
 	// TODO: fetch details from the manifest like file size, number of shards, shard index and so on
 
 	enveloped := encryption.NewEnveloped(&encryption.LocalKMS{Key: []byte(KEK)})
 	erasureEncoder := &ErasureEncoder{dataShards: 4, parityShards: 2}
 
 	// grpc
-	conn1, err := grpc.NewClient("localhost:3002", grpc.WithInsecure(), grpc.WithBlock())
+	// conn1, err := grpc.NewClient("localhost:3002", grpc.WithInsecure(), grpc.WithBlock())
+	node, err := libp2p.New()
+	serverInfo := peer.AddrInfo{
+		ID:    ClientObj.TempPeerId,
+		Addrs: ClientObj.ServerHost.Addrs(),
+	}
+	fmt.Println("Client PeerID:", node.ID())
+	fmt.Println("Server PeerID:", ClientObj.ServerHost.ID())
+	node.Peerstore().AddAddr(serverInfo.ID,serverInfo.Addrs[0],peerstore.TempAddrTTL)
+	conn1, err := grpc.NewClient(
+		"passthrough:///desto",
+		grpc.WithContextDialer(func(
+			ctx context.Context,
+			addr string,
+		) (net.Conn, error) {
+
+			log.Println("Custom dialer called:", addr)
+
+			return gostream.Dial(
+				ctx,
+				node,
+				serverInfo.ID,
+				destoProtocol,
+			)
+		}),
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+	)
 	if err != nil {
 		log.Fatalf("did not connect: %v", err)
 	}
 	log.Printf("client active listening at %d\n", 3002)
 	defer conn1.Close()
 	c := transport.NewDestoClient(conn1)
-	fileMetadata ,err:= store.GetFileMetaData(fileid)
+	fileMetadata, err := store.GetFileMetaData(fileid)
 	checkErr(err)
 	shards := [][]byte{}
-	for _ ,shard:= range fileMetadata.Shards{
+	for _, shard := range fileMetadata.Shards {
 		shard, err := c.RetrieveFile(context.Background(), &transport.Cid{Cid: shard.CID})
 		checkErr(err)
-		shards = append(shards,shard.Data)
+		shards = append(shards, shard.Data)
 	}
 
 	fmt.Println("shards length retrieved", len(shards))
@@ -112,7 +184,7 @@ func ReceiveFile(fileid string) ([]byte,error) {
 	// TODO: fix the bug related to mismatch in size since we do not know the actual file size when decoding which is important when it comes to joining the shard
 	decryptedData, err := enveloped.Decrypt(context.Background(), dataFromShard)
 	//fmt.Printf("Decrypted bytes: %v\n", string(decryptedData))
-	return decryptedData,nil
+	return decryptedData, nil
 }
 
 func (e *ErasureEncoder) erasureEncoding(data string) ([][]byte, error) {

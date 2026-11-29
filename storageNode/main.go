@@ -9,14 +9,21 @@ import (
 	"log"
 	"net"
 	"rghdrizzle/desto/transport"
-	
+
+	"github.com/libp2p/go-libp2p"
+	"github.com/libp2p/go-libp2p/core/host"
+	"github.com/libp2p/go-libp2p/core/peer"
+	"github.com/libp2p/go-libp2p/core/protocol"
+	"github.com/libp2p/go-libp2p/p2p/net/gostream"
 	"google.golang.org/grpc"
 )
 
 type Server struct {
 	store ShardStore
 	transport.UnimplementedDestoServer
-	listener net.Listener
+	listener   net.Listener
+	Host host.Host
+	PeerId peer.ID
 	grpcServer *grpc.Server
 }
 
@@ -31,8 +38,19 @@ func NewServer() *Server {
 	return &Server{store: NewBoxoStore()}
 }
 
+// TODO: add libp2p implementation
+const destoProtocol protocol.ID = "desto/storagenode/1.0"
+
 func (s *Server) Start(ready chan struct{}) {
-	ln, err := net.Listen("tcp", ":3002")
+	node, err := libp2p.New(
+                libp2p.ListenAddrStrings("/ip4/127.0.0.1/tcp/3002"),
+        )
+	ln, err := gostream.Listen(node, destoProtocol)
+	fmt.Println("Listen addresses:", node.Addrs())
+	s.Host = node
+	s.PeerId = node.ID()
+	fmt.Println("server node ID:", node.ID())
+	//ln, err := net.Listen("tcp", ":3002")
 	defer s.store.Close()
 	if err != nil {
 		log.Fatal(err)
@@ -66,16 +84,16 @@ func (s *Server) SendFile(context context.Context, file *transport.File) (*trans
 	fmt.Print(buf.Bytes())
 	fmt.Println("Number of bytes:", n)
 	fmt.Println("CID from IPFS:", cid)
-	return &transport.Cid{Cid: cid},nil
+	return &transport.Cid{Cid: cid}, nil
 }
 
-func (s *Server) RetrieveFile(context context.Context,  cid *transport.Cid) (*transport.File,error){
+func (s *Server) RetrieveFile(context context.Context, cid *transport.Cid) (*transport.File, error) {
 	fmt.Println("Fetching shard for retreival")
-	data,err := s.store.Get(context,cid.Cid)
-	if err!=nil{
-		fmt.Println("Error fetching shard from store:",err)	
+	data, err := s.store.Get(context, cid.Cid)
+	if err != nil {
+		fmt.Println("Error fetching shard from store:", err)
 	}
-	return &transport.File{Data: data},nil
+	return &transport.File{Data: data}, nil
 }
 
 func (s *Server) readLoop(conn net.Conn) error {
@@ -103,6 +121,7 @@ func (s *Server) readLoop(conn net.Conn) error {
 
 }
 
-func (s *Server) Stop(){
+func (s *Server) Stop() {
 	s.grpcServer.GracefulStop()
+	s.Host.Close()
 }

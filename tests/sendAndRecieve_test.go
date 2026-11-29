@@ -20,7 +20,10 @@ func TestSendandReceiveFile(t *testing.T) {
 	// for making sure server is ready to serve requests
 	go server.Start(ready)
 	<-ready // when the channel is closed we will know that it is ready
-
+	client.ClientObj.TempPeerId = server.PeerId
+	client.ClientObj.ServerHost= server.Host
+	fmt.Println("serve host recorded in client:",client.ClientObj.ServerHost.Addrs())
+	fmt.Println("server peer id recorded in client",client.ClientObj.TempPeerId.String())
 	image1, _ := os.ReadFile("pixil-frame-0(5).png")
 	testFiles := [][]byte{
 		[]byte("Testing string 1"),
@@ -44,6 +47,10 @@ func TestSendandReceiveFile(t *testing.T) {
 	ready = make(chan struct{})
 	go server.Start(ready)
 	<-ready
+	client.ClientObj.TempPeerId = server.PeerId
+	client.ClientObj.ServerHost= server.Host
+	fmt.Println("serve host recorded in client:",client.ClientObj.ServerHost.Addrs())
+	fmt.Println("server peer id recorded in client",client.ClientObj.TempPeerId.String())
 	defer server.Stop()
 	for i := range fileId {
 		file := testFiles[i]
