@@ -189,6 +189,7 @@ The client verifies shard integrity before reconstruction through the reed solom
 - [x] Use boxo instead of kubo with pebble datastore
 - [ ] Refine client upload and retrieval workflows.
 - [x] Implement file manifest and shard metadata management.
+- [x] Implement p2p transfer using libp2p ( In progress )
 - [-] Integrate Kubo as the storage backend.
 - [ ] Implement persistent storage-node metadata.
 

@@ -1,4 +1,4 @@
-package storagenode
+package main
 
 // import (
 // 	"context"

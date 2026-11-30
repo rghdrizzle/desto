@@ -146,8 +146,8 @@ func ReceiveFile(fileid string) ([]byte, error) {
 	fmt.Println("Server PeerID:", ClientObj.ServerHost.ID())
 	node.Peerstore().AddAddr(serverInfo.ID,serverInfo.Addrs[0],peerstore.TempAddrTTL)
 	conn1, err := grpc.NewClient(
-		"passthrough:///desto",
-		grpc.WithContextDialer(func(
+		"passthrough:///desto", // passthrough is used to tell grpc to not resolve the dns name
+		grpc.WithContextDialer(func( // this allows us to wrap it under custom functions
 			ctx context.Context,
 			addr string,
 		) (net.Conn, error) {
@@ -156,7 +156,7 @@ func ReceiveFile(fileid string) ([]byte, error) {
 
 			return gostream.Dial(
 				ctx,
-				node,
+				node, // we need to use the current client's host instead of the server since gostream uses this to establish the libp2p connection with the server peerID
 				serverInfo.ID,
 				destoProtocol,
 			)

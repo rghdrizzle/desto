@@ -1,4 +1,4 @@
-package storagenode
+package main
 
 import (
 	//"github.com/ipfs/boxo/blockstore"

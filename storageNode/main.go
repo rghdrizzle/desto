@@ -1,4 +1,4 @@
-package storagenode
+package main
 
 import (
 	"bytes"
@@ -8,7 +8,7 @@ import (
 	"io"
 	"log"
 	"net"
-	"rghdrizzle/desto/transport"
+	"rghdrizzle/destoNode/transport"
 
 	"github.com/libp2p/go-libp2p"
 	"github.com/libp2p/go-libp2p/core/host"
@@ -124,4 +124,12 @@ func (s *Server) readLoop(conn net.Conn) error {
 func (s *Server) Stop() {
 	s.grpcServer.GracefulStop()
 	s.Host.Close()
+}
+
+func main(){
+	ready := make(chan struct{})
+	server := NewServer()
+	// for making sure server is ready to serve requests
+	go server.Start(ready)
+	<-ready // when the channel is closed we will know that it is ready
 }
