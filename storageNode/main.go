@@ -132,4 +132,5 @@ func main(){
 	// for making sure server is ready to serve requests
 	go server.Start(ready)
 	<-ready // when the channel is closed we will know that it is ready
+	select{}
 }

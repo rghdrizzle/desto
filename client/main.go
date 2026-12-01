@@ -19,6 +19,7 @@ import (
 	"github.com/libp2p/go-libp2p/core/peerstore"
 	"github.com/libp2p/go-libp2p/core/protocol"
 	"github.com/libp2p/go-libp2p/p2p/net/gostream"
+	"github.com/multiformats/go-multiaddr"
 	"google.golang.org/grpc/credentials/insecure"
 
 	//"net"
@@ -35,9 +36,9 @@ import (
 type Client struct {
 	ln         net.Listener
 	host       host.Host
-	ServerHost host.Host
+	ServerHostAddr string
 	grpcClient *grpc.ClientConn
-	TempPeerId peer.ID
+	TempPeerId string
 }
 type FileMetaDataStore interface {
 	StoreFileMetaData(file types.FileMetadata) (string, error)
@@ -63,12 +64,22 @@ func SendFile(file []byte, filename string) (string, error) {
 	enveloped := encryption.NewEnveloped(&encryption.LocalKMS{Key: []byte(KEK)})
 	// grpc
 	node, err := libp2p.New()
+
+	serverHostAddr , err := multiaddr.NewMultiaddr(ClientObj.ServerHostAddr)
+	if err!=nil {
+		fmt.Println("Error creating new multiaddr:",err)
+	}
+	serverPeerId , err := peer.Decode(ClientObj.TempPeerId)
+	if err!=nil {
+		fmt.Println("Error decoding into peer ID:",err)
+	}
 	serverInfo := peer.AddrInfo{
-		ID:    ClientObj.TempPeerId,
-		Addrs: ClientObj.ServerHost.Addrs(),
+		ID:    serverPeerId,
+		Addrs: []multiaddr.Multiaddr{serverHostAddr}, 
 	}
 	fmt.Println("Client PeerID:", node.ID())
-	fmt.Println("Server PeerID:", ClientObj.ServerHost.ID())
+	fmt.Println("Sever peer id:",serverInfo.ID.String())
+	//fmt.Println("Server PeerID:", ClientObj.ServerHost.ID())
 	node.Peerstore().AddAddr(serverInfo.ID,serverInfo.Addrs[0],peerstore.TempAddrTTL)
 	conn1, err := grpc.NewClient(
 		"passthrough:///desto",
@@ -138,16 +149,24 @@ func ReceiveFile(fileid string) ([]byte, error) {
 	// grpc
 	// conn1, err := grpc.NewClient("localhost:3002", grpc.WithInsecure(), grpc.WithBlock())
 	node, err := libp2p.New()
+	serverHostAddr , err := multiaddr.NewMultiaddr(ClientObj.ServerHostAddr)
+	if err!=nil {
+		fmt.Println("Error creating new multiaddr:",err)
+	}
+	serverPeerId , err := peer.Decode(ClientObj.TempPeerId)
+	if err!=nil {
+		fmt.Println("Error decoding into peer ID:",err)
+	}
 	serverInfo := peer.AddrInfo{
-		ID:    ClientObj.TempPeerId,
-		Addrs: ClientObj.ServerHost.Addrs(),
+		ID:    serverPeerId,
+		Addrs: []multiaddr.Multiaddr{serverHostAddr}, 
 	}
 	fmt.Println("Client PeerID:", node.ID())
-	fmt.Println("Server PeerID:", ClientObj.ServerHost.ID())
+	//fmt.Println("Server PeerID:", ClientObj.ServerHost.ID())
 	node.Peerstore().AddAddr(serverInfo.ID,serverInfo.Addrs[0],peerstore.TempAddrTTL)
 	conn1, err := grpc.NewClient(
-		"passthrough:///desto", // passthrough is used to tell grpc to not resolve the dns name
-		grpc.WithContextDialer(func( // this allows us to wrap it under custom functions
+		"passthrough:///desto",
+		grpc.WithContextDialer(func(
 			ctx context.Context,
 			addr string,
 		) (net.Conn, error) {
@@ -156,7 +175,7 @@ func ReceiveFile(fileid string) ([]byte, error) {
 
 			return gostream.Dial(
 				ctx,
-				node, // we need to use the current client's host instead of the server since gostream uses this to establish the libp2p connection with the server peerID
+				node,
 				serverInfo.ID,
 				destoProtocol,
 			)
