@@ -153,7 +153,7 @@ func ReceiveFile(fileid string) ([]byte, error) {
 	if err!=nil {
 		fmt.Println("Error creating new multiaddr:",err)
 	}
-	serverPeerId , err := peer.Decode(ClientObj.TempPeerId)
+	serverPeerId , err := peer.Decode(ClientObj.TempPeerId) // we need to decode because the string is human readable but what libp2p expects a decoded representation when creating AddrInfo
 	if err!=nil {
 		fmt.Println("Error decoding into peer ID:",err)
 	}
