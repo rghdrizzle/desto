@@ -519,5 +519,5 @@ Desto is an early-stage open-source project. Contributions, architectural discus
 Please create an issue or contact me personally to discuss proposed architectural changes before submitting larger contributions.
 
 ---
-
+Note: This README was cleaned up with AI
 **Status:** Work in Progress
